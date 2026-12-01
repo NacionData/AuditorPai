@@ -375,7 +375,6 @@ async def api_radicar(
         "dictamen": meta.get("dictamen"),
         "cruce_colombianos": meta.get("cruce_colombianos"),
         "cruce_deposito": meta.get("cruce_deposito"),
-        "simultaneidad": (meta.get("detalle_dosis") or {}).get("resumen_coherencia", {}).get("informe_simultaneidad", []),
         "dictamen_reglas": generar_dictamen_reglas_detallado(
             municipio, mes, ano,
             meta.get("detalle_dosis"),
@@ -873,8 +872,6 @@ def api_admin_inspeccionar(municipio: str, mes: str, ano: str = "2026"):
                 recibo["cruce_colombianos"] = auditar_cruce_colombianos(r_d, r_m)
             if r_m and "cruce_deposito" in r_m:
                 recibo["cruce_deposito"] = r_m["cruce_deposito"]
-            if r_d:
-                recibo["simultaneidad"] = r_d.get("resumen_coherencia", {}).get("informe_simultaneidad", [])
             recibo["dictamen"] = generar_dictamen_auditoria(municipio, mes, r_d, r_m, r_e)
             recibo["detalle_auditoria"] = {
                 "dosis": r_d,
@@ -910,6 +907,19 @@ def api_admin_inspeccionar(municipio: str, mes: str, ano: str = "2026"):
             )
         except Exception as e_dr:
             print(f"[Admin Inspeccionar] Fallo generando dictamen_reglas: {e_dr}")
+
+    # Excluir Regla 11 (Simultaneidad y Oportunidad) incluso en radicados históricos archivados
+    if recibo.get("dictamen_reglas") and isinstance(recibo["dictamen_reglas"].get("reglas"), list):
+        reglas_filtradas = [
+            r for r in recibo["dictamen_reglas"]["reglas"]
+            if r.get("id") != "simultaneidad_esquema" and r.get("codigo") != "REG-11"
+        ]
+        tot_r = len(reglas_filtradas)
+        cump_r = sum(1 for r in reglas_filtradas if r.get("cumple"))
+        recibo["dictamen_reglas"]["reglas"] = reglas_filtradas
+        recibo["dictamen_reglas"]["total_reglas"] = tot_r
+        recibo["dictamen_reglas"]["reglas_cumplidas"] = cump_r
+        recibo["dictamen_reglas"]["porcentaje_cumplimiento"] = round((cump_r / tot_r) * 100, 1) if tot_r > 0 else 100.0
 
     # Identificar enlaces de descarga individuales de los archivos subidos por el municipio
     archivos_descargables = {}

@@ -14,7 +14,6 @@ auditadas sobre los informes radicados por los 14 municipios de Risaralda:
 8. Diluyentes en Vacunas Liofilizadas (Regla 6)
 9. Coherencia Matricial en Vacunados Extranjeros
 10. Cruce Comparativo Dosis Nacionales vs Movimiento Biológico
-11. Auditoría Clínica de Simultaneidad del Esquema Nacional (6 Cohortes)
 """
 
 def generar_dictamen_reglas_detallado(municipio, mes, ano, r_dosis, r_mov, r_ext, cruce_colombianos=None, cruce_deposito=None):
@@ -258,28 +257,6 @@ def generar_dictamen_reglas_detallado(municipio, mes, ano, r_dosis, r_mov, r_ext
             "biologicos_con_diferencia": len(difs_col)
         },
         "hallazgos": [d["mensaje"] for d in difs_col] if difs_col else ["Coincidencia plena entre dosis aplicadas a colombianos y el movimiento de biológicos."]
-    })
-
-    # =========================================================================
-    # REGLA 11: ANÁLISIS DE SIMULTANEIDAD DEL ESQUEMA NACIONAL (6 Cohortes)
-    # =========================================================================
-    sim_cohortes = res_dosis_coh.get("informe_simultaneidad", [])
-    optimas = sum(1 for c in sim_cohortes if c.get("estado") == "OPTIMO")
-    total_coh = len(sim_cohortes)
-    sim_cumple = (optimas == total_coh) if total_coh > 0 else True
-    reglas.append({
-        "id": "simultaneidad_esquema",
-        "codigo": "REG-11",
-        "nombre": "Auditoría Clínica de Simultaneidad del Esquema Nacional",
-        "archivo": "Dosis Aplicadas",
-        "cumple": sim_cumple,
-        "estado": "ÓPTIMA (100%)" if sim_cumple else "DESFASE OBSERVADO",
-        "resumen": "Evaluación de oportunidad clínica simultánea en las 6 cohortes (2m, 4m, 6m, 12m, 18m, 5a)",
-        "metricas": {
-            "cohortes_optimas": f"{optimas}/{total_coh}",
-            "oportunidad_clinica": "100% Óptima" if sim_cumple else f"{total_coh - optimas} cohortes con desfase"
-        },
-        "hallazgos": [f"{c['cohorte']}: {c['resumen']}" for c in sim_cohortes if c.get("estado") != "OPTIMO"] if not sim_cumple else ["Simultaneidad clínica óptima en las 6 cohortes del esquema."]
     })
 
     total_cumplidas = sum(1 for r in reglas if r["cumple"])

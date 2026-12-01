@@ -376,7 +376,6 @@ async function inspeccionarMunicipio(municipio) {
     const dExt = detAud.extranjeros || {};
     const cruce = rec.cruce_colombianos;
     const cruceDep = rec.cruce_deposito || (dMov && dMov.cruce_deposito);
-    const sim = rec.simultaneidad || [];
 
     // 1. Evaluar estado de cada regla para el checklist institucional
     let htmlReglas = '';
@@ -388,7 +387,7 @@ async function inspeccionarMunicipio(municipio) {
           <div class="bg-slate-100 px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <span class="text-xs font-black uppercase text-slate-800 tracking-wider">📋 Dictamen Técnico por Regla de Auditoría</span>
-              <span class="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-bold">11 Reglas Auditadas</span>
+              <span class="text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-full font-bold">${dr.total_reglas || dr.reglas.length} Reglas Auditadas</span>
             </div>
             <div class="flex items-center gap-2">
               <span class="text-xs font-black ${dr.reglas_cumplidas === dr.total_reglas ? 'text-emerald-700' : 'text-amber-700'}">${dr.reglas_cumplidas}/${dr.total_reglas} Reglas Cumplidas (${dr.porcentaje_cumplimiento}%)</span>
@@ -519,39 +518,7 @@ async function inspeccionarMunicipio(municipio) {
       htmlReglas += `</div></div>`;
     }
 
-    // 2. Reporte de Simultaneidad del Esquema Nacional (6 Cohortes Clave)
-    let htmlSimultaneidad = '';
-    if (sim && sim.length > 0) {
-      htmlSimultaneidad = `
-        <div class="rounded-2xl border-2 border-indigo-200 overflow-hidden shadow-sm">
-          <div class="bg-indigo-50 px-4 py-2.5 border-b border-indigo-200 flex items-center justify-between">
-            <span class="text-xs font-black uppercase text-indigo-950 tracking-wider">🎯 Informe de Oportunidades y Simultaneidad del Esquema (6 Cohortes)</span>
-            <span class="text-[11px] font-bold text-indigo-800">Evaluación de Oportunidad Clínica</span>
-          </div>
-          <div class="p-4 bg-white grid grid-cols-1 md:grid-cols-2 gap-3">
-      `;
-
-      sim.forEach(c => {
-        const esOpt = c.estado === 'OPTIMO';
-        const listaBios = (c.biologicos || []).map(b => `<span class="font-bold">${b.nombre}:</span> <span class="font-mono text-indigo-950 font-black">${b.dosis}</span>`).join(' • ');
-        htmlSimultaneidad += `
-          <div class="p-3.5 rounded-xl border-2 ${esOpt ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-200 bg-amber-50/50'} space-y-1.5 text-xs">
-            <div class="flex items-center justify-between">
-              <span class="font-black text-slate-900">${c.cohorte}</span>
-              <span class="text-[10px] font-black px-2 py-0.5 rounded-full ${esOpt ? 'bg-emerald-200 text-emerald-950' : 'bg-amber-200 text-amber-950'}">
-                ${esOpt ? '✓ 100% ÓPTIMA' : '⚠️ DESFASE OBSERVADO'}
-              </span>
-            </div>
-            <div class="text-[11px] text-slate-700">${listaBios}</div>
-            <div class="text-[10px] font-bold ${esOpt ? 'text-emerald-800' : 'text-amber-800'} pt-1 border-t border-slate-200/60">${c.resumen}</div>
-          </div>
-        `;
-      });
-
-      htmlSimultaneidad += `</div></div>`;
-    }
-
-    // 3. Cruce Oficial Regla 3: Despachado Depósito Departamental (Kardex) vs Recibido Municipio (Col 5)
+    // 2. Cruce Oficial Regla 3: Despachado Depósito Departamental (Kardex) vs Recibido Municipio (Col 5)
     let htmlCruceDeposito = '';
     if (cruceDep && cruceDep.items && cruceDep.items.length > 0) {
       const resDep = cruceDep.resumen || {};
@@ -832,9 +799,6 @@ async function inspeccionarMunicipio(municipio) {
 
         <!-- Checklist Institucional de Reglas -->
         ${htmlReglas}
-
-        <!-- Reporte de Simultaneidad del Esquema -->
-        ${htmlSimultaneidad}
 
         <!-- Cruce Oficial Entregas Depósito Departamental vs Recibido Municipio (Regla 3) -->
         ${htmlCruceDeposito}

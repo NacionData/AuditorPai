@@ -116,30 +116,18 @@ def _generar_dictamen_local(municipio, mes, errores, advertencias, res_dosis, re
         lineas.append("• **Conciliación con Depósito Departamental:** Si tras la verificación física persiste alguna discrepancia frente al Kardex del Depósito, comuníquese con el Referente Departamental o registre la novedad a través del botón de justificación oficial.")
 
     if advertencias:
-        simul_adv = [a for a in advertencias if "Simultaneidad" in a]
-        otras_adv = [a for a in advertencias if "Simultaneidad" not in a]
-
         num_sec = "3" if errores else "2"
-        lineas.append(f"\n### {num_sec}. Oportunidades de Vacunación y Seguimiento Clínico (Informativo)")
-        lineas.append("*(Las siguientes observaciones son pedagógicas y preventivas para fortalecer el esquema en campo; **NO impiden ni bloquean la radicación**)*\n")
-
-        if simul_adv:
-            lineas.append("**Análisis de Oportunidades y Simultaneidad de Esquema:**")
-            for sa in simul_adv:
-                lineas.append(f"• {sa}")
-            lineas.append("")
-
-        if otras_adv:
-            lineas.append("**Trazabilidad Preventiva de Lotes y Diluyentes:**")
-            for adv in otras_adv:
-                lineas.append(f"• {adv}")
+        lineas.append(f"\n### {num_sec}. Observaciones Preventivas y Trazabilidad (Informativo)")
+        lineas.append("*(Las siguientes observaciones son preventivas; **NO impiden ni bloquean la radicación**)*\n")
+        lineas.append("**Trazabilidad Preventiva de Lotes, Pérdidas y Diluyentes:**")
+        for adv in advertencias:
+            lineas.append(f"• {adv}")
 
     # Cierre y Firma Institucional
     lineas.append("\n---\n")
     lineas.append("### 3. Recomendaciones Institucionales Permanentes" if not (errores and advertencias) else "\n### 4. Recomendaciones Institucionales Permanentes")
-    lineas.append("1. **Búsqueda Activa Comunitaria:** Priorizar el rastreo de susceptibles en cohortes con coberturas diferidas.")
-    lineas.append("2. **Cadena de Frío:** Mantener el registro continuo de temperatura y verificar lotes vigentes autorizados.")
-    lineas.append("3. **Radicación Oportuna:** Una vez verificado el dictamen, proceda con la radicación oficial para el consolidado departamental ante MinSalud.\n")
+    lineas.append("1. **Cadena de Frío:** Mantener el registro continuo de temperatura y verificar lotes vigentes autorizados.")
+    lineas.append("2. **Radicación Oportuna:** Una vez verificado el dictamen, proceda con la radicación oficial para el consolidado departamental ante MinSalud.\n")
     lineas.append("Atentamente,\n")
     lineas.append("**COORDINACIÓN MÉDICA DE AUDITORÍA PAI**  ")
     lineas.append("*Programa Ampliado de Inmunizaciones (PAI)*  ")
@@ -243,7 +231,7 @@ El motor de validación matemática y de coherencia biológica ha analizado los 
 INCONSISTENCIAS CRÍTICAS ENCONTRADAS (Bloquean radicación):
 {json.dumps(errores, indent=2, ensure_ascii=False)}
 
-OBSERVACIONES DE SIMULTANEIDAD DEL ESQUEMA, LOTES Y DILUYENTES (Informativas, NO impiden la radicación):
+OBSERVACIONES PREVENTIVAS DE LOTES, PÉRDIDAS Y DILUYENTES (Informativas, NO impiden la radicación):
 {json.dumps(advertencias[:12], indent=2, ensure_ascii=False)}
 
 DIRECTRICES OBLIGATORIAS PARA TU DICTAMEN INSTITUCIONAL:
@@ -253,7 +241,7 @@ DIRECTRICES OBLIGATORIAS PARA TU DICTAMEN INSTITUCIONAL:
    - Verificar detalladamente el inventario físico en los termos/neveras de la IPS y las actas físicas de entrega/remisión oficial emitidas por la cadena de frío departamental.
    - Si tras verificar el inventario físico se corrobora que el conteo municipal es exacto y la discrepancia con el Kardex oficial persiste, instruye al vacunador a comunicarse inmediatamente con el Referente Departamental de Vacunación del PAI Risaralda para la respectiva conciliación administrativa.
 4. LOTES Y TRAZABILIDAD: Si un lote no figura en el catálogo maestro departamental o está faltante, instruye al municipio a verificar la etiqueta biológica y registrar el lote oficial correspondiente. No se pueden radicar informes con lotes inexistentes o erróneos.
-5. SIMULTANEIDAD Y COHORTES (INFORMATIVO): Si el informe está aprobado o presenta observaciones de simultaneidad clínica (2m, 4m, 6m, 12m, 18m, 5a) o diluyentes, destaca con claridad que el informe ES VÁLIDO y PUEDE SER RADICADO, y orienta al equipo con recomendaciones pedagógicas de búsqueda activa de susceptibles para completar esquemas.
+5. OBSERVACIONES INFORMATIVAS: Si el informe está aprobado o presenta únicamente observaciones preventivas (como diluyentes o factor abierto), destaca con claridad que el informe ES VÁLIDO y PUEDE SER RADICADO.
 6. CONCISIÓN Y COMPLETITUD TOTAL: Sé conciso, directo y estructurado. Es indispensable que el dictamen incluya Concepto General, Desarrollo, Recomendaciones y Firma Oficial de Cierre, entregándose 100% completo sin cortes.
 """
     data = json.dumps({
