@@ -237,15 +237,110 @@ def cargar_entregas_deposito(municipio, mes):
 
     return entregas
 
+def _clave_insumo_movimiento(texto):
+    """Normaliza el nombre de un insumo para cruces exactos, corrigiendo typos oficiales de plantilla."""
+    t = normalizar(texto)
+    # Corregir typo presente en la plantilla oficial MinSalud ("Ddiluyente" en fila 246)
+    t = re.sub(r'\bDDILUYENTE\b', 'DILUYENTE', t)
+    return t
+
+def _buscar_saldo_previo_seguro(insumo_norm, saldos_previos_oficiales):
+    """
+    Busca el saldo de cierre del mes anterior para un insumo evitando cruces erróneos
+    entre categorías (ej. Diluyente vs Vacuna, Jeringa vs Vacuna) o presentaciones distintas.
+    """
+    clave = _clave_insumo_movimiento(insumo_norm)
+    if clave in saldos_previos_oficiales:
+        return saldos_previos_oficiales[clave]
+
+    es_dil = "DILUYENTE" in clave
+    es_jer = "JERINGA" in clave
+    es_pap = any(x in clave for x in ["CARNET", "CARNE", "TARJETA", "MEMOFICHA", "CERTIFICADO"])
+
+    tokens_criticos = [
+        "01 DOSIS", "05 DOSIS", "10 DOSIS", "1 DOSIS", "5 DOSIS",
+        "PEDIATRICA", "ADULTO", "0 25ML", "0 5ML", "0 05", "0 1", "1 ML",
+        "22G", "23G", "25G", "26G", "27G",
+        "INCORPORADA", "ADAPTABLE", "CONVENCIONAL",
+        "VPH4", "VPH9", "HEXAVALENTE", "PENTAVALENTE",
+        "INFANTIL", "INTERNACIONAL", "COVID"
+    ]
+
+    for k, v in saldos_previos_oficiales.items():
+        if ("DILUYENTE" in k) != es_dil:
+            continue
+        if ("JERINGA" in k) != es_jer:
+            continue
+        k_es_pap = any(x in k for x in ["CARNET", "CARNE", "TARJETA", "MEMOFICHA", "CERTIFICADO"])
+        if k_es_pap != es_pap:
+            continue
+
+        # Evitar cruzar presentaciones distintas (ej. Vial x 01 vs Vial x 10, Pediátrica vs Adultos, calibres de jeringa)
+        conflicto = False
+        for tok in tokens_criticos:
+            if (tok in clave) != (tok in k):
+                conflicto = True
+                break
+        if conflicto:
+            continue
+
+        if k in clave or clave in k:
+            return v
+
+    return None
+
 def buscar_archivo_municipal_mes_anterior(municipio, mes_anterior, ano="2026"):
-    mun_clean = normalizar(municipio).replace(" ", "")
+    mun_norm = normalizar(municipio)
+    mun_clean = mun_norm.replace(" ", "")
     if "SANTAROSA" in mun_clean:
         mun_clean = "SANTAROSA"
     if "BELEN" in mun_clean:
         mun_clean = "BELEN"
 
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    rad_mes_dir = os.path.join(base_dir, "storage", "radicados", str(ano), mes_anterior)
+
+    # 1. Prioridad máxima: archivo oficial MOVIMIENTO radicado en storage/radicados/{ano}/{mes_anterior}/{municipio}
+    if os.path.exists(rad_mes_dir):
+        mun_dir = None
+        for d_nom in os.listdir(rad_mes_dir):
+            cand_dir = os.path.join(rad_mes_dir, d_nom)
+            if not os.path.isdir(cand_dir):
+                continue
+            d_clean = normalizar(d_nom).replace(" ", "")
+            if d_clean == mun_clean or mun_clean in d_clean or d_clean in mun_clean:
+                mun_dir = cand_dir
+                break
+
+        if mun_dir:
+            # 1.1 Revisar radicado.json primero
+            recibo_path = os.path.join(mun_dir, "radicado.json")
+            if os.path.exists(recibo_path):
+                try:
+                    with open(recibo_path, "r", encoding="utf-8") as jf:
+                        r_info = json.load(jf)
+                        mov_ref = r_info.get("archivos", {}).get("MOVIMIENTO")
+                        if mov_ref:
+                            cand_mov = os.path.join(mun_dir, os.path.basename(mov_ref))
+                            if os.path.exists(cand_mov):
+                                return cand_mov
+                except Exception:
+                    pass
+
+            # 1.2 Fallback en carpeta del municipio: filtrar SOLO archivos de Movimiento
+            archivos_mov = []
+            for f in os.listdir(mun_dir):
+                if f.startswith("~$") or not f.lower().endswith((".xlsx", ".xlsm")):
+                    continue
+                f_up = f.upper()
+                if f_up.startswith("MOVIMIENTO_") or ("MOVIMIENTO" in f_up and not f_up.startswith(("DOSIS_", "EXTRANJEROS_"))):
+                    archivos_mov.append(os.path.join(mun_dir, f))
+            if archivos_mov:
+                archivos_mov.sort(key=os.path.getmtime, reverse=True)
+                return archivos_mov[0]
+
+    # 2. Directorios externos históricos de respaldo (filtrando estrictamente archivos de Movimiento)
     posibles_directorios = [
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "storage", "radicados", str(ano), mes_anterior, municipio),
         rf"C:\Users\alexi\OneDrive\Documents\Pai Permanente\Informes MSPS\Movimiento Biologico\{ano}\{mes_anterior.capitalize()}\MB Municipios",
         rf"C:\Users\alexi\OneDrive\Documents\Pai Permanente\Informes MSPS\Movimiento Biologico\{ano}\{mes_anterior.capitalize()}\Municipios",
         rf"C:\Users\alexi\OneDrive\Documents\Pai Permanente\Informes MSPS\Movimiento Biologico\{ano}\{mes_anterior.upper()}\MB Municipios",
@@ -257,10 +352,13 @@ def buscar_archivo_municipal_mes_anterior(municipio, mes_anterior, ano="2026"):
         if os.path.exists(d):
             for root, _, files in os.walk(d):
                 for f in files:
-                    if f.startswith("~$") or not f.endswith((".xlsx", ".xlsm")):
+                    if f.startswith("~$") or not f.lower().endswith((".xlsx", ".xlsm")):
                         continue
-                    f_clean = normalizar(f).replace(" ", "")
-                    if mun_clean in f_clean:
+                    f_norm = normalizar(f)
+                    f_clean = f_norm.replace(" ", "")
+                    if any(ex in f_norm for ex in ["DOSIS", "EXTRANJEROS", "FRONTERIZOS", "PLANTILLA DE REPORTE"]):
+                        continue
+                    if mun_clean in f_clean and ("MOVIMIENTO" in f_norm or "MB" in f_norm.split()):
                         return os.path.join(root, f)
     return None
 
@@ -276,10 +374,18 @@ def obtener_saldos_mes_anterior_oficial(municipio, mes_evaluar, ano="2026", wb_a
 
     def extraer_saldos_de_hoja(ws):
         saldos = {}
-        for row in ws.iter_rows(min_row=5, max_row=250, min_col=1, max_col=15, values_only=True):
+        # Leer hasta fila 450 para abarcar biológicos, todos los diluyentes (hasta ~294),
+        # todas las jeringas (hasta ~364), carnets/papelería (~376) y COVID-19 (~385).
+        for row in ws.iter_rows(min_row=5, max_row=450, min_col=1, max_col=15, values_only=True):
             c1, c2, c13 = row[0], row[1], row[12]
-            if c1 is not None and str(c1).strip().isdigit() and c2 and str(c2).strip():
-                insumo = normalizar(c2)
+            es_item = False
+            try:
+                if c1 is not None and int(c1) > 0 and c2 and str(c2).strip():
+                    es_item = True
+            except (ValueError, TypeError):
+                es_item = False
+            if es_item:
+                insumo = _clave_insumo_movimiento(c2)
                 saldo_cierre = safe_num(c13)
                 if saldo_cierre is not None:
                     saldos[insumo] = saldo_cierre
@@ -453,15 +559,7 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
             # =================================================================
             es_vrs = ("SINCITIAL" in insumo_norm or "VRS" in insumo_norm)
             if not es_vrs and saldos_previos_oficiales:
-                saldo_cierre_previo = None
-                if insumo_norm in saldos_previos_oficiales:
-                    saldo_cierre_previo = saldos_previos_oficiales[insumo_norm]
-                else:
-                    # Búsqueda difusa si no coincide 100% exacto
-                    for k, v in saldos_previos_oficiales.items():
-                        if k in insumo_norm or insumo_norm in k:
-                            saldo_cierre_previo = v
-                            break
+                saldo_cierre_previo = _buscar_saldo_previo_seguro(insumo_norm, saldos_previos_oficiales)
 
                 if saldo_cierre_previo is not None and saldo_ant != saldo_cierre_previo:
                     dif = abs(saldo_ant - saldo_cierre_previo)
@@ -477,10 +575,10 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
                     resultado["metricas_reglas"]["regla1_continuidad_saldos"] = False
 
             # =================================================================
-            # REGLA 2: ESTRUCTURA DE 5 CELDAS DE LOTES + FILA DE CONTROL (VERDADERO)
+            # REGLA 2: ESTRUCTURA DE CELDAS DE LOTES + FILA DE CONTROL (VERDADERO)
             # =================================================================
             # Por directriz técnica oficial, Carnets, Insumos, Papelería, Virus Sincitial Respiratorio (VRS)
-            # y Biológicos COVID-19 (Filas 377 a 381, que son renglones individuales sin 5 lotes)
+            # y Biológicos COVID-19 (Filas 377 a 381, que son renglones individuales sin lotes)
             # no se evalúan en lotes ni fórmulas de control M=N.
             es_papeleria = any(x in insumo_norm for x in ["CARNET", "CARNE", "TARJETA", "MEMOFICHA", "CERTIFICADO"])
             es_covid = any(k in insumo_norm for k in ["MODERNA", "PFIZER"]) or ("COVID" in insumo_norm and "JERINGA" not in insumo_norm)
@@ -501,11 +599,22 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
                     r += 6
                 continue
 
-            # Cada biológico tiene exactamente 5 celdas para lotes: filas r a r+4 (slots 0 a 4)
+            # Biológicos y diluyentes tienen 5 celdas de lotes (control en r+5).
+            # Jeringas tienen 6 celdas de lotes (control en r+6).
+            es_jeringa = "JERINGA" in insumo_norm
+            num_slots = 6 if es_jeringa else 5
+            v_ctrl_5 = str(get_c(r + 5, 13) or "").strip().upper()
+            v_ctrl_6 = str(get_c(r + 6, 13) or "").strip().upper()
+            flags_bool = {"TRUE", "FALSE", "VERDADERO", "FALSO"}
+            if es_jeringa and v_ctrl_6 not in flags_bool and v_ctrl_5 in flags_bool:
+                num_slots = 5
+            elif not es_jeringa and v_ctrl_5 not in flags_bool and v_ctrl_6 in flags_bool:
+                num_slots = 6
+
             dosis_lotes_manual = 0
             lotes_item_encontrados = []
 
-            for slot in range(5):
+            for slot in range(num_slots):
                 slot_r = r + slot
                 if slot_r > len(rows_data):
                     break
@@ -535,8 +644,8 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
                         "fv": fv_enriquecido
                     })
 
-            # La fila de control y verificación oficial está exactamente en r + 5
-            chk_row = r + 5
+            # La fila de control y verificación oficial está en r + num_slots (r+5 en biológicos/diluyentes, r+6 en jeringas)
+            chk_row = r + num_slots
             celda_control_val = get_c(chk_row, 13) # Col 13 (M): fórmula =M5=N10 (TRUE/FALSE)
             celda_suma_lotes = safe_num(get_c(chk_row, 14)) # Col 14 (N): fórmula =SUM(N5:N9)
 
@@ -548,7 +657,7 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
 
             saldo_esperado = saldo_sig if saldo_sig is not None else 0
 
-            # Validar coincidencia de la suma manual de los 5 slots contra el saldo siguiente
+            # Validar coincidencia de la suma manual de los slots contra el saldo siguiente
             # Y verificar que la celda de control oficial responda VERDADERO
             if dosis_lotes_manual != saldo_esperado:
                 dif = abs(dosis_lotes_manual - saldo_esperado)
@@ -560,7 +669,7 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
                     "suma_lotes_5_celdas": dosis_lotes_manual,
                     "celda_control_oficial": str(celda_control_val),
                     "diferencia": dif,
-                    "mensaje": f"[Regla 2] En '{insumo_raw}': La suma de las 5 celdas de lotes ({dosis_lotes_manual}) no coincide con el Saldo que inicia el mes siguiente ({saldo_esperado}). Descuadre: {dif} dosis. Verifique el conteo físico por lote en los termos/neveras de la IPS. Las fórmulas oficiales de saldo y control no deben alterarse."
+                    "mensaje": f"[Regla 2] En '{insumo_raw}': La suma de las {num_slots} celdas de lotes ({dosis_lotes_manual}) no coincide con el Saldo que inicia el mes siguiente ({saldo_esperado}). Descuadre: {dif} dosis. Verifique el conteo físico por lote en los termos/neveras de la IPS. Las fórmulas oficiales de saldo y control no deben alterarse."
                 })
                 resultado["valido"] = False
                 resultado["metricas_reglas"]["regla2_flag_verdadero"] = False
@@ -683,11 +792,11 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
                     resultado["valido"] = False
                     resultado["metricas_reglas"]["regla5_racionalidad_perdidas"] = False
 
-            # Avanzamos al siguiente ítem biológico (1 fila si el siguiente renglón ya es un ítem, o 6 filas si es un bloque con lotes)
+            # Avanzamos al siguiente ítem (1 fila si el siguiente renglón ya es un ítem, o num_slots + 1 filas si es bloque con lotes)
             if es_siguiente_item:
                 r += 1
             else:
-                r += 6
+                r += (num_slots + 1)
 
         # =================================================================
         # REGLA 6: RECONSTITUCIÓN DE BIOLÓGICOS LIOFILIZADOS VS DILUYENTES
