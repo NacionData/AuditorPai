@@ -135,11 +135,6 @@ function mostrarModalLogin() {
   document.getElementById('modal-login').classList.remove('hidden');
 }
 
-function autocompletarLogin(usuario, clave) {
-  document.getElementById('login-usuario').value = usuario;
-  document.getElementById('login-password').value = clave;
-}
-
 async function ejecutarLogin(e) {
   e.preventDefault();
   const u = document.getElementById('login-usuario').value.trim();
