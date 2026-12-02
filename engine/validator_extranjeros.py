@@ -75,14 +75,16 @@ def validar_extranjeros(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
         total_dosis_ext = 0
         total_acumulado_ano = 0
         desglose_mensual = {m: 0 for m in MESES_ORDEN}
+        desglose_paises = {}
+        vacunas_agrupadas = {}
 
         for h_name in hojas_a_revisar:
             ws = wb[h_name]
             resultado["hojas_evaluadas"].append(h_name)
 
-            # Cargar slice en memoria con todas las 480 columnas de biológicos
+            # Cargar slice en memoria con las columnas de biológicos (Cols 5 a 473; Col 474 es TOTAL DOSIS y Col 475 es codepcomure)
             grid = []
-            for row in ws.iter_rows(min_row=1, max_row=260, min_col=1, max_col=480, values_only=True):
+            for row in ws.iter_rows(min_row=1, max_row=140, min_col=1, max_col=476, values_only=True):
                 grid.append(row)
 
             def get_val(r, c):
@@ -92,8 +94,17 @@ def validar_extranjeros(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
                         return row[c - 1]
                 return None
 
+            # Mapear familia de biológico por columna desde Fila 6 (mismo layout oficial que Plantilla de Dosis)
+            col_familias = {}
+            last_vac = ""
+            for c in range(5, 474):
+                v6 = get_val(6, c)
+                if v6 and str(v6).strip():
+                    last_vac = str(v6).strip()
+                col_familias[c] = last_vac
+
             start_row = fila_teorica
-            # Comprobar si fila coincide con el mes a evaluar en columna 3 (o col 2/4)
+            # Comprobar si fila coincide con el mes a evaluar en columna 3 (o col 2)
             val_c3 = get_val(fila_teorica, 3)
             if not (val_c3 and mes_evaluar in normalizar(val_c3)):
                 for r in range(8, min(len(grid) + 1, 130)):
@@ -104,16 +115,64 @@ def validar_extranjeros(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
 
             row_tot_gen = start_row + 3
             row_tot_reg = start_row + 8
+            total_pais_mes = 0
 
-            # Escaneo completo de las columnas de biológicos (Col 5 hasta 475)
-            for c in range(5, 476):
-                tot_gen = safe_num(get_val(row_tot_gen, c)) or 0
-                tot_reg = safe_num(get_val(row_tot_reg, c)) or 0
-
-                if tot_gen == 0 and tot_reg == 0:
+            # Escaneo completo de las columnas de biológicos (Col 5 hasta 473; se excluye Col 474 TOTAL DOSIS para evitar doble conteo)
+            for c in range(5, 474):
+                v7_raw = str(get_val(7, c) or "").upper()
+                v8_raw = str(get_val(8, c) or "").upper()
+                if "CODEPCOMURE" in v7_raw or "TOTAL DOSIS" in v8_raw or "DOSIS APLICADAS POR BIOLOGICOS" in v7_raw:
                     continue
 
+                # Recálculo independiente desde celdas brutas de Género y Régimen
+                v_fem = safe_num(get_val(start_row, c))
+                v_masc = safe_num(get_val(start_row + 1, c))
+                v_otro = safe_num(get_val(start_row + 2, c))
+                v_contr = safe_num(get_val(start_row + 4, c))
+                v_sub = safe_num(get_val(start_row + 5, c))
+                v_pob = safe_num(get_val(start_row + 6, c))
+                v_esp = safe_num(get_val(start_row + 7, c))
+
+                raw_vals = [v_fem, v_masc, v_otro, v_contr, v_sub, v_pob, v_esp]
+                if any(v is None for v in raw_vals):
+                    col_let = openpyxl.utils.get_column_letter(c)
+                    resultado["errores"].append({
+                        "tipo": "DESCUADRE_EXTRANJEROS",
+                        "hoja": h_name,
+                        "columna": col_let,
+                        "mensaje": f"En hoja '{h_name}' (Col {col_let}): Se encontró texto o caracteres inválidos en celdas numéricas."
+                    })
+                    resultado["valido"] = False
+                    continue
+
+                real_gen = (v_fem or 0) + (v_masc or 0) + (v_otro or 0)
+                real_reg = (v_contr or 0) + (v_sub or 0) + (v_pob or 0) + (v_esp or 0)
+
+                # Respaldo solo si las celdas brutas están en 0 pero existen totales digitados
+                if real_gen == 0 and real_reg == 0:
+                    c_gen = safe_num(get_val(row_tot_gen, c)) or 0
+                    c_reg = safe_num(get_val(row_tot_reg, c)) or 0
+                    if c_gen == 0 and c_reg == 0:
+                        continue
+                    tot_gen = c_gen
+                    tot_reg = c_reg
+                else:
+                    tot_gen = real_gen
+                    tot_reg = real_reg
+
                 total_dosis_ext += tot_gen
+                total_pais_mes += tot_gen
+
+                # Agrupar por biológico con la misma discriminación oficial de columnas que Dosis Aplicadas
+                fam = col_familias.get(c, "")
+                if 8 <= c <= 30:
+                    fam = "HEPATITIS B PEDIATRICA"
+                elif 31 <= c <= 66:
+                    fam = "HEPATITIS B ADULTOS"
+                elif 381 <= c <= 430:
+                    fam = "DENGUE"
+                if fam:
+                    vacunas_agrupadas[fam] = vacunas_agrupadas.get(fam, 0) + tot_gen
 
                 if tot_gen != tot_reg:
                     col_let = openpyxl.utils.get_column_letter(c)
@@ -125,17 +184,25 @@ def validar_extranjeros(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
                     })
                     resultado["valido"] = False
 
-            # Calcular además el desglose histórico acumulado de todos los meses
+            if total_pais_mes > 0:
+                desglose_paises[h_name] = total_pais_mes
+
+            # Calcular además el desglose histórico acumulado de todos los meses (solo Cols 5..473, excluyendo Col 474 TOTAL DOSIS)
             for m_i, m_nom in enumerate(MESES_ORDEN):
                 m_start_r = 9 + (m_i * 9)
-                m_tot_gen_r = m_start_r + 3
-                if m_tot_gen_r <= len(grid):
-                    row_vals = grid[m_tot_gen_r - 1]
-                    sum_m = sum(safe_num(v) or 0 for c_idx, v in enumerate(row_vals[4:475], start=5) if v is not None)
+                if m_start_r + 2 <= len(grid):
+                    r0 = grid[m_start_r - 1]
+                    r1 = grid[m_start_r]
+                    r2 = grid[m_start_r + 1]
+                    sum_m = 0
+                    for c_i in range(4, min(473, len(r0))):
+                        sum_m += (safe_num(r0[c_i]) or 0) + (safe_num(r1[c_i]) or 0) + (safe_num(r2[c_i]) or 0)
                     desglose_mensual[m_nom] += sum_m
                     total_acumulado_ano += sum_m
 
         resultado["total_extranjeros_vacunados"] = total_dosis_ext
+        resultado["dosis_agrupadas_vacuna"] = vacunas_agrupadas
+        resultado["desglose_paises"] = desglose_paises
         resultado["total_acumulado_ano"] = total_acumulado_ano
         resultado["desglose_mensual"] = {k: v for k, v in desglose_mensual.items() if v > 0}
 

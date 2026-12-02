@@ -14,9 +14,10 @@ auditadas sobre los informes radicados por los 14 municipios de Risaralda:
 8. Diluyentes en Vacunas Liofilizadas (Regla 6)
 9. Coherencia Matricial en Vacunados Extranjeros
 10. Cruce Comparativo Dosis Nacionales vs Movimiento Biológico
+11. Cruce Comparativo Dosis Extranjeros vs Movimiento Biológico (Bloqueante)
 """
 
-def generar_dictamen_reglas_detallado(municipio, mes, ano, r_dosis, r_mov, r_ext, cruce_colombianos=None, cruce_deposito=None):
+def generar_dictamen_reglas_detallado(municipio, mes, ano, r_dosis, r_mov, r_ext, cruce_colombianos=None, cruce_deposito=None, cruce_extranjeros=None):
     """
     Construye un dictamen institucional regla por regla con métricas exactas,
     estado de aprobación técnica y hallazgos detallados.
@@ -217,7 +218,7 @@ def generar_dictamen_reglas_detallado(municipio, mes, ano, r_dosis, r_mov, r_ext
     # =========================================================================
     # REGLA 9: COHERENCIA MATRICIAL EN VACUNADOS EXTRANJEROS
     # =========================================================================
-    err_ext = [e["mensaje"] for e in (r_ext or {}).get("errores", [])]
+    err_ext = [e["mensaje"] for e in (r_ext or {}).get("errores", []) if e.get("tipo") != "CRUCE_EXTRANJEROS_MOVIMIENTO"]
     ext_cumple = len(err_ext) == 0
     tot_ext = (r_ext or {}).get("total_extranjeros_vacunados", 0)
     reglas.append({
@@ -239,9 +240,9 @@ def generar_dictamen_reglas_detallado(municipio, mes, ano, r_dosis, r_mov, r_ext
     # REGLA 10: CRUCE DOSIS A COLOMBIANOS (Dosis vs Movimiento)
     # =========================================================================
     c_col = cruce_colombianos or {}
-    difs_col = c_col.get("diferencias", [])
+    difs_col = c_col.get("alertas") if c_col.get("alertas") is not None else c_col.get("diferencias", [])
     tot_dosis_col = c_col.get("total_dosis_plantilla", 0)
-    tot_mov_col = c_col.get("total_movimiento_colombianos", 0)
+    tot_mov_col = c_col.get("total_dosis_movimiento_colombianos", c_col.get("total_movimiento_colombianos", 0))
     col_cumple = len(difs_col) == 0
     reglas.append({
         "id": "cruce_dosis_vs_movimiento",
@@ -250,13 +251,37 @@ def generar_dictamen_reglas_detallado(municipio, mes, ano, r_dosis, r_mov, r_ext
         "archivo": "Dosis vs Movimiento",
         "cumple": col_cumple,
         "estado": "COINCIDENCIA EXACTA" if col_cumple else "DIFERENCIA DETECTADA",
-        "resumen": "Dosis aplicadas a colombianos en plantilla Dosis vs dosis colombianas en Movimiento",
+        "resumen": "Dosis aplicadas a colombianos en plantilla Dosis vs dosis colombianas en Movimiento (Col 6)",
         "metricas": {
             "total_dosis_plantilla": tot_dosis_col,
             "total_movimiento_colombianos": tot_mov_col,
             "biologicos_con_diferencia": len(difs_col)
         },
         "hallazgos": [d["mensaje"] for d in difs_col] if difs_col else ["Coincidencia plena entre dosis aplicadas a colombianos y el movimiento de biológicos."]
+    })
+
+    # =========================================================================
+    # REGLA 11: CRUCE DOSIS A EXTRANJEROS (Plantilla Extranjeros vs Movimiento Col 7 - BLOQUEANTE)
+    # =========================================================================
+    c_ext = cruce_extranjeros or {}
+    difs_ext = c_ext.get("alertas", [])
+    tot_dosis_ext = c_ext.get("total_dosis_plantilla", 0)
+    tot_mov_ext = c_ext.get("total_dosis_movimiento_extranjeros", 0)
+    ext_cruce_cumple = len(difs_ext) == 0
+    reglas.append({
+        "id": "cruce_extranjeros_vs_movimiento",
+        "codigo": "REG-11",
+        "nombre": "Cruce Comparativo Dosis Extranjeros vs Movimiento (Bloqueante)",
+        "archivo": "Extranjeros vs Movimiento",
+        "cumple": ext_cruce_cumple,
+        "estado": "COINCIDENCIA EXACTA" if ext_cruce_cumple else "DESCUADRE BLOQUEANTE",
+        "resumen": "Dosis aplicadas a extranjeros (6 hojas de países) == Dosis extranjeros en Movimiento (Col 7)",
+        "metricas": {
+            "total_plantilla_extranjeros": tot_dosis_ext,
+            "total_movimiento_extranjeros": tot_mov_ext,
+            "biologicos_con_diferencia": len(difs_ext)
+        },
+        "hallazgos": [d["mensaje"] for d in difs_ext] if difs_ext else ["Coincidencia plena (100%) entre dosis aplicadas a extranjeros y la Columna 7 de Movimiento de Biológicos."]
     })
 
     total_cumplidas = sum(1 for r in reglas if r["cumple"])

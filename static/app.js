@@ -599,6 +599,7 @@ function renderizarResultadosAuditoria(data) {
   const dMov = data.detalle_movimiento || {};
   const dExt = data.detalle_extranjeros || {};
   const cruce = data.cruce_colombianos;
+  const cruceExt = data.cruce_extranjeros;
   const cruceDep = data.cruce_deposito || (dMov && dMov.cruce_deposito);
 
   // 1. Checklist de Reglas
@@ -659,6 +660,12 @@ function renderizarResultadosAuditoria(data) {
       archivo: "Vacunados Extranjeros",
       ok: !(dExt.errores || []).some(e => e.tipo === 'DESCUADRE_EXTRANJEROS'),
       desc: "Total Género == Total Régimen en las 6 hojas de países migrantes"
+    },
+    {
+      nombre: "Cruce Dosis Extranjeros vs Movimiento (Bloqueante)",
+      archivo: "Extranjeros vs Movimiento",
+      ok: cruceExt ? (cruceExt.discrepancias_observadas === 0) : !(dExt.errores || []).some(e => e.tipo === 'CRUCE_EXTRANJEROS_MOVIMIENTO'),
+      desc: "Dosis aplicadas a extranjeros (6 hojas de países) == Dosis extranjeros en Movimiento (Col 7)"
     }
   ];
 
@@ -888,6 +895,55 @@ function renderizarResultadosAuditoria(data) {
     `;
   }
 
+  // 2.2 Tabla Comparativa Cruzada BLOQUEANTE (Plantilla Extranjeros 6 hojas vs Movimiento Extranjeros Col 7)
+  let htmlCruceExtranjeros = '';
+  if (cruceExt && cruceExt.tabla_comparativa && cruceExt.tabla_comparativa.length > 0) {
+    const extBloquea = cruceExt.discrepancias_observadas > 0;
+    htmlCruceExtranjeros = `
+      <div class="rounded-2xl border-2 ${extBloquea ? 'border-rose-300' : 'border-emerald-200'} overflow-hidden shadow-sm bg-white">
+        <div class="${extBloquea ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'} px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-black uppercase ${extBloquea ? 'text-rose-950' : 'text-emerald-950'} tracking-wider">🌎 Comparación Cruzada: Dosis Extranjeros (6 Hojas) vs Movimiento (Col 7 — Bloqueante)</span>
+          <span class="text-[11px] font-bold ${extBloquea ? 'text-rose-800' : 'text-emerald-800'}">Plantilla: ${cruceExt.total_dosis_plantilla.toLocaleString()} • Movimiento: ${cruceExt.total_dosis_movimiento_extranjeros.toLocaleString()} • ${cruceExt.coincidencias_exactas} Coincidencias • ${cruceExt.discrepancias_observadas} Diferencias (${cruceExt.porcentaje_coincidencia}%)</span>
+        </div>
+        <div class="max-h-60 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-[10px] uppercase font-black text-slate-600 border-b border-slate-200 sticky top-0">
+              <tr>
+                <th class="p-2.5 pl-4">Biológico</th>
+                <th class="p-2.5 text-right">Dosis Extranjeros (6 Hojas)</th>
+                <th class="p-2.5 text-right">Movimiento Extranjeros (Col 7)</th>
+                <th class="p-2.5 text-right">Diferencia</th>
+                <th class="p-2.5 pr-4 text-center">Estado</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 font-medium text-slate-800">
+    `;
+
+    cruceExt.tabla_comparativa.forEach(f => {
+      const esMatch = f.diferencia === 0;
+      htmlCruceExtranjeros += `
+        <tr class="hover:bg-slate-50 transition ${esMatch ? '' : 'bg-rose-50/40'}">
+          <td class="p-2.5 pl-4 font-bold text-slate-900">${f.biologico}</td>
+          <td class="p-2.5 text-right font-mono font-bold">${f.dosis_plantilla.toLocaleString()}</td>
+          <td class="p-2.5 text-right font-mono font-bold">${f.dosis_movimiento.toLocaleString()}</td>
+          <td class="p-2.5 text-right font-mono font-black ${esMatch ? 'text-emerald-700' : 'text-rose-700'}">${f.diferencia > 0 ? '+' + f.diferencia : f.diferencia}</td>
+          <td class="p-2.5 pr-4 text-center">
+            <span class="text-[10px] font-black px-2 py-0.5 rounded-full ${esMatch ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-rose-100 text-rose-900 border border-rose-300'}">
+              ${esMatch ? '✓ Exacta' : '✕ Bloquea (' + (f.diferencia > 0 ? '+' : '') + f.diferencia + ')'}
+            </span>
+          </td>
+        </tr>
+      `;
+    });
+
+    htmlCruceExtranjeros += `
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }
+
   let html = `
     <div class="rounded-3xl border-2 p-6 md:p-8 space-y-6 shadow-sm ${aprobado ? 'bg-emerald-50/90 border-emerald-400' : 'bg-rose-50/90 border-rose-400'}">
       
@@ -959,6 +1015,9 @@ function renderizarResultadosAuditoria(data) {
 
       <!-- Cruce Comparativo Dosis vs Movimiento -->
       ${htmlCruce}
+
+      <!-- Cruce Comparativo Extranjeros vs Movimiento (Bloqueante) -->
+      ${htmlCruceExtranjeros}
 
       <!-- Dictamen Pedagógico de IA -->
       <div class="bg-white border-2 ${aprobado ? 'border-emerald-300' : 'border-rose-300'} rounded-2xl p-6 space-y-4 shadow-sm">

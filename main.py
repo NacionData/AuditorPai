@@ -15,7 +15,7 @@ from engine.detector import detectar_tipo_archivo
 from engine.validator_dosis import validar_dosis
 from engine.validator_movimiento import validar_movimiento, cargar_lotes_google_sheet
 from engine.validator_extranjeros import validar_extranjeros
-from engine.cruce_colombianos import auditar_cruce_colombianos
+from engine.cruce_colombianos import auditar_cruce_colombianos, auditar_cruce_extranjeros
 from engine.cruce_deposito import auditar_cruce_deposito, obtener_info_kardex_actual, limpiar_cache_kardex
 from engine.ai_auditor import generar_dictamen_auditoria, test_gemini_connection
 from engine.consolidator import consolidar_departamento, normalizar
@@ -246,12 +246,20 @@ async def api_auditar(
     if archivos_clasificados["EXTRANJEROS"]:
         res_ext = validar_extranjeros(archivos_clasificados["EXTRANJEROS"], mes_evaluar=mes, municipio_nombre=municipio)
 
-    # 2.5 Comparación Cruzada: Dosis Aplicadas a Colombianos vs Movimiento Colombianos
+    # 2.5 Comparación Cruzada: Dosis Aplicadas a Colombianos vs Movimiento Colombianos (Informativo)
     cruce_colombianos = None
     if res_dosis and res_mov:
         cruce_colombianos = auditar_cruce_colombianos(res_dosis, res_mov)
         if cruce_colombianos and cruce_colombianos.get("alertas"):
             res_mov["advertencias"].extend(cruce_colombianos["alertas"])
+
+    # 2.5b Comparación Cruzada: Dosis Aplicadas a Extranjeros (6 hojas) vs Movimiento Extranjeros Col 7 (BLOQUEANTE)
+    cruce_extranjeros = None
+    if res_ext and res_mov:
+        cruce_extranjeros = auditar_cruce_extranjeros(res_ext, res_mov)
+        if cruce_extranjeros and cruce_extranjeros.get("alertas"):
+            res_ext["errores"].extend(cruce_extranjeros["alertas"])
+            res_ext["valido"] = False
 
     # 2.6 Cruce Oficial Regla 3: Despachado Depósito Departamental vs Recibido Municipio
     cruce_deposito = res_mov.get("cruce_deposito") if res_mov else None
@@ -269,6 +277,7 @@ async def api_auditar(
         "archivos": archivos_clasificados,
         "dictamen": dictamen,
         "cruce_colombianos": cruce_colombianos,
+        "cruce_extranjeros": cruce_extranjeros,
         "cruce_deposito": cruce_deposito,
         "detalle_dosis": res_dosis,
         "detalle_movimiento": res_mov,
@@ -292,6 +301,7 @@ async def api_auditar(
         "detalle_movimiento": res_mov,
         "detalle_extranjeros": res_ext,
         "cruce_colombianos": cruce_colombianos,
+        "cruce_extranjeros": cruce_extranjeros,
         "cruce_deposito": cruce_deposito,
         "puede_radicar": dictamen["aprobado"]
     }
@@ -374,6 +384,7 @@ async def api_radicar(
         "metricas": meta["dictamen"]["metricas"],
         "dictamen": meta.get("dictamen"),
         "cruce_colombianos": meta.get("cruce_colombianos"),
+        "cruce_extranjeros": meta.get("cruce_extranjeros"),
         "cruce_deposito": meta.get("cruce_deposito"),
         "dictamen_reglas": generar_dictamen_reglas_detallado(
             municipio, mes, ano,
@@ -381,7 +392,8 @@ async def api_radicar(
             meta.get("detalle_movimiento"),
             meta.get("detalle_extranjeros"),
             meta.get("cruce_colombianos"),
-            meta.get("cruce_deposito")
+            meta.get("cruce_deposito"),
+            meta.get("cruce_extranjeros")
         ),
         "detalle_auditoria": {
             "dosis": meta.get("detalle_dosis"),
@@ -870,6 +882,11 @@ def api_admin_inspeccionar(municipio: str, mes: str, ano: str = "2026"):
             r_e = validar_extranjeros(f_ext, mes_evaluar=mes, municipio_nombre=municipio) if f_ext and os.path.exists(f_ext) else None
             if r_d and r_m:
                 recibo["cruce_colombianos"] = auditar_cruce_colombianos(r_d, r_m)
+            if r_e and r_m:
+                recibo["cruce_extranjeros"] = auditar_cruce_extranjeros(r_e, r_m)
+                if recibo["cruce_extranjeros"] and recibo["cruce_extranjeros"].get("alertas"):
+                    r_e["errores"].extend(recibo["cruce_extranjeros"]["alertas"])
+                    r_e["valido"] = False
             if r_m and "cruce_deposito" in r_m:
                 recibo["cruce_deposito"] = r_m["cruce_deposito"]
             recibo["dictamen"] = generar_dictamen_auditoria(municipio, mes, r_d, r_m, r_e)
@@ -880,6 +897,25 @@ def api_admin_inspeccionar(municipio: str, mes: str, ano: str = "2026"):
             }
         except Exception as e_insp:
             print(f"[Admin Inspeccionar] Fallo al enriquecer radicado en vivo: {e_insp}")
+
+    # Calcular cruce_extranjeros en vivo para radicados previos que aún no lo tienen
+    if "cruce_extranjeros" not in recibo:
+        try:
+            ext_det = recibo.get("detalle_auditoria", {}).get("extranjeros")
+            mov_det = recibo.get("detalle_auditoria", {}).get("movimiento")
+            if ext_det and mov_det and "dosis_agrupadas_vacuna" in ext_det and "dosis_extranjeros_por_vacuna" in mov_det:
+                recibo["cruce_extranjeros"] = auditar_cruce_extranjeros(ext_det, mov_det)
+            else:
+                f_ext_ref = recibo.get("archivos", {}).get("EXTRANJEROS")
+                f_mov_ref = recibo.get("archivos", {}).get("MOVIMIENTO")
+                f_ext_p = f_ext_ref if (f_ext_ref and os.path.exists(f_ext_ref)) else (os.path.join(target_dir, os.path.basename(f_ext_ref)) if f_ext_ref else None)
+                f_mov_p = f_mov_ref if (f_mov_ref and os.path.exists(f_mov_ref)) else (os.path.join(target_dir, os.path.basename(f_mov_ref)) if f_mov_ref else None)
+                if f_ext_p and os.path.exists(f_ext_p) and f_mov_p and os.path.exists(f_mov_p):
+                    r_e_live = validar_extranjeros(f_ext_p, mes_evaluar=mes, municipio_nombre=municipio)
+                    r_m_live = validar_movimiento(f_mov_p, mes_evaluar=mes, municipio_nombre=municipio, ano=ano)
+                    recibo["cruce_extranjeros"] = auditar_cruce_extranjeros(r_e_live, r_m_live)
+        except Exception as e_ce:
+            print(f"[Admin Inspeccionar] Fallo calculando cruce_extranjeros: {e_ce}")
 
     if "cruce_deposito" not in recibo:
         mov_det = recibo.get("detalle_auditoria", {}).get("movimiento")
@@ -903,17 +939,37 @@ def api_admin_inspeccionar(municipio: str, mes: str, ano: str = "2026"):
                 recibo.get("detalle_auditoria", {}).get("movimiento"),
                 recibo.get("detalle_auditoria", {}).get("extranjeros"),
                 recibo.get("cruce_colombianos"),
-                recibo.get("cruce_deposito")
+                recibo.get("cruce_deposito"),
+                recibo.get("cruce_extranjeros")
             )
         except Exception as e_dr:
             print(f"[Admin Inspeccionar] Fallo generando dictamen_reglas: {e_dr}")
 
-    # Excluir Regla 11 (Simultaneidad y Oportunidad) incluso en radicados históricos archivados
+    # Excluir la antigua regla de Simultaneidad (si viene de un radicado histórico) y anexar REG-11 Extranjeros vs Movimiento si falta
     if recibo.get("dictamen_reglas") and isinstance(recibo["dictamen_reglas"].get("reglas"), list):
         reglas_filtradas = [
             r for r in recibo["dictamen_reglas"]["reglas"]
-            if r.get("id") != "simultaneidad_esquema" and r.get("codigo") != "REG-11"
+            if r.get("id") != "simultaneidad_esquema"
         ]
+        if recibo.get("cruce_extranjeros") and not any(r.get("id") == "cruce_extranjeros_vs_movimiento" for r in reglas_filtradas):
+            c_ext = recibo["cruce_extranjeros"]
+            difs_ext = c_ext.get("alertas", [])
+            ext_cruce_cumple = len(difs_ext) == 0
+            reglas_filtradas.append({
+                "id": "cruce_extranjeros_vs_movimiento",
+                "codigo": "REG-11",
+                "nombre": "Cruce Comparativo Dosis Extranjeros vs Movimiento (Bloqueante)",
+                "archivo": "Extranjeros vs Movimiento",
+                "cumple": ext_cruce_cumple,
+                "estado": "COINCIDENCIA EXACTA" if ext_cruce_cumple else "DESCUADRE BLOQUEANTE",
+                "resumen": "Dosis aplicadas a extranjeros (6 hojas de países) == Dosis extranjeros en Movimiento (Col 7)",
+                "metricas": {
+                    "total_plantilla_extranjeros": c_ext.get("total_dosis_plantilla", 0),
+                    "total_movimiento_extranjeros": c_ext.get("total_dosis_movimiento_extranjeros", 0),
+                    "biologicos_con_diferencia": len(difs_ext)
+                },
+                "hallazgos": [d["mensaje"] for d in difs_ext] if difs_ext else ["Coincidencia plena (100%) entre dosis aplicadas a extranjeros y la Columna 7 de Movimiento de Biológicos."]
+            })
         tot_r = len(reglas_filtradas)
         cump_r = sum(1 for r in reglas_filtradas if r.get("cumple"))
         recibo["dictamen_reglas"]["reglas"] = reglas_filtradas

@@ -478,6 +478,8 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
         diluyentes_totales = {}
         dosis_colombianos_por_vacuna = {}
         total_dosis_colombianos_biologicos = 0
+        dosis_extranjeros_por_vacuna = {}
+        total_dosis_extranjeros_biologicos = 0
 
         def get_c(r, c):
             if 1 <= r <= len(rows_data):
@@ -523,9 +525,11 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
             if ent_acopio > 0:
                 items_recibidos_acopio[insumo_raw] = ent_acopio
 
-            if "JERINGA" not in insumo_norm and "CARNET" not in insumo_norm and "DILUYENTE" not in insumo_norm:
+            if not any(x in insumo_norm for x in ["JERINGA", "CARNET", "CARNE", "TARJETA", "MEMOFICHA", "CERTIFICADO", "DILUYENTE"]):
                 dosis_colombianos_por_vacuna[insumo_raw] = dosis_colombianos_por_vacuna.get(insumo_raw, 0) + dosis_col
                 total_dosis_colombianos_biologicos += dosis_col
+                dosis_extranjeros_por_vacuna[insumo_raw] = dosis_extranjeros_por_vacuna.get(insumo_raw, 0) + dosis_ext
+                total_dosis_extranjeros_biologicos += dosis_ext
 
             # Clasificación de biológicos liofilizados y sus diluyentes para control de reconstitución
             # NOTA CLÍNICA PAI: VRS (Virus Sincitial Respiratorio) no requiere diluyente (no se entrega diluyente por almacén)
@@ -855,6 +859,8 @@ def validar_movimiento(filepath, mes_evaluar="AGOSTO", municipio_nombre=None, an
 
         resultado["dosis_colombianos_por_vacuna"] = dosis_colombianos_por_vacuna
         resultado["total_dosis_colombianos_biologicos"] = total_dosis_colombianos_biologicos
+        resultado["dosis_extranjeros_por_vacuna"] = dosis_extranjeros_por_vacuna
+        resultado["total_dosis_extranjeros_biologicos"] = total_dosis_extranjeros_biologicos
 
     except Exception as e:
         resultado["valido"] = False

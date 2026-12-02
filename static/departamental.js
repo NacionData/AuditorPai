@@ -375,6 +375,7 @@ async function inspeccionarMunicipio(municipio) {
     const dMov = detAud.movimiento || {};
     const dExt = detAud.extranjeros || {};
     const cruce = rec.cruce_colombianos;
+    const cruceExt = rec.cruce_extranjeros;
     const cruceDep = rec.cruce_deposito || (dMov && dMov.cruce_deposito);
 
     // 1. Evaluar estado de cada regla para el checklist institucional
@@ -709,6 +710,55 @@ async function inspeccionarMunicipio(municipio) {
       `;
     }
 
+    // 3.2 Cruce Comparativo Extranjeros (6 Hojas) vs Movimiento (Col 7 - Bloqueante)
+    let htmlCruceExtranjeros = '';
+    if (cruceExt && cruceExt.tabla_comparativa && cruceExt.tabla_comparativa.length > 0) {
+      const extBloquea = cruceExt.discrepancias_observadas > 0;
+      htmlCruceExtranjeros = `
+        <div class="rounded-2xl border-2 ${extBloquea ? 'border-rose-300' : 'border-emerald-200'} overflow-hidden shadow-sm">
+          <div class="${extBloquea ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50 border-emerald-200'} px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-black uppercase ${extBloquea ? 'text-rose-950' : 'text-emerald-950'} tracking-wider">🌎 Comparación Cruzada: Dosis Extranjeros (6 Hojas) vs Movimiento (Col 7 — Bloqueante)</span>
+            <span class="text-[11px] font-bold ${extBloquea ? 'text-rose-800' : 'text-emerald-800'}">Plantilla: ${cruceExt.total_dosis_plantilla.toLocaleString()} • Movimiento: ${cruceExt.total_dosis_movimiento_extranjeros.toLocaleString()} • ${cruceExt.coincidencias_exactas} Coincidencias • ${cruceExt.discrepancias_observadas} Diferencias (${cruceExt.porcentaje_coincidencia}%)</span>
+          </div>
+          <div class="max-h-60 overflow-y-auto bg-white">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-[10px] uppercase font-black text-slate-600 border-b border-slate-200 sticky top-0">
+                <tr>
+                  <th class="p-2.5 pl-4">Biológico</th>
+                  <th class="p-2.5 text-right">Dosis Extranjeros (6 Hojas)</th>
+                  <th class="p-2.5 text-right">Movimiento Extranjeros (Col 7)</th>
+                  <th class="p-2.5 text-right">Diferencia</th>
+                  <th class="p-2.5 pr-4 text-center">Estado</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 font-medium text-slate-800">
+      `;
+
+      cruceExt.tabla_comparativa.forEach(f => {
+        const esMatch = f.diferencia === 0;
+        htmlCruceExtranjeros += `
+          <tr class="hover:bg-slate-50 transition ${esMatch ? '' : 'bg-rose-50/40'}">
+            <td class="p-2.5 pl-4 font-bold text-slate-900">${f.biologico}</td>
+            <td class="p-2.5 text-right font-mono font-bold">${f.dosis_plantilla.toLocaleString()}</td>
+            <td class="p-2.5 text-right font-mono font-bold">${f.dosis_movimiento.toLocaleString()}</td>
+            <td class="p-2.5 text-right font-mono font-black ${esMatch ? 'text-emerald-700' : 'text-rose-700'}">${f.diferencia > 0 ? '+' + f.diferencia : f.diferencia}</td>
+            <td class="p-2.5 pr-4 text-center">
+              <span class="text-[10px] font-black px-2 py-0.5 rounded-full ${esMatch ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-rose-100 text-rose-900 border border-rose-300'}">
+                ${esMatch ? '✓ Exacta' : '✕ Bloquea (' + (f.diferencia > 0 ? '+' : '') + f.diferencia + ')'}
+              </span>
+            </td>
+          </tr>
+        `;
+      });
+
+      htmlCruceExtranjeros += `
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
     // 4. Dictamen del Asistente IA
     const dictamenTexto = (rec.dictamen && rec.dictamen.dictamen_pedagogico) ? rec.dictamen.dictamen_pedagogico : '';
     const motorIa = (rec.dictamen && rec.dictamen.motor_ia) ? rec.dictamen.motor_ia : 'Tutor PAI';
@@ -805,6 +855,9 @@ async function inspeccionarMunicipio(municipio) {
 
         <!-- Cruce Dosis Aplicadas vs Movimiento -->
         ${htmlCruce}
+
+        <!-- Cruce Extranjeros vs Movimiento (Bloqueante) -->
+        ${htmlCruceExtranjeros}
 
         <!-- Dictamen del Asistente IA -->
         ${dictamenTexto ? `
