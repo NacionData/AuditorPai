@@ -254,11 +254,11 @@ def validar_dosis(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
             dosis_por_columna[col_idx] = real_sum_genero
             fam_vacuna = col_familias.get(col_idx, "")
             # Discriminación estricta Hepatitis B por rangos de columnas oficiales:
-            # Columnas H (8) a AD (30): Hepatitis B Pediátrica / Recién Nacido
-            # Columnas AE (31) a BN (66): Hepatitis B Adultos (Res. 0459/2012 y Circ. 031/2014)
-            if 8 <= col_idx <= 30:
+            # Columnas H (8) a BB (54): Hepatitis B Pediátrica (hasta 14 años, incluye esquema regular y 1-14a Res. 0459/2012)
+            # Columnas BC (55) a BN (66): Hepatitis B Adultos (15-17 años, 18 años y más, y Población Priorizada)
+            if 8 <= col_idx <= 54:
                 fam_vacuna = "HEPATITIS B PEDIATRICA"
-            elif 31 <= col_idx <= 66:
+            elif 55 <= col_idx <= 66:
                 fam_vacuna = "HEPATITIS B ADULTOS"
 
             if fam_vacuna:

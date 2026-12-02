@@ -164,10 +164,12 @@ def validar_extranjeros(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
                 total_pais_mes += tot_gen
 
                 # Agrupar por biológico con la misma discriminación oficial de columnas que Dosis Aplicadas
+                # Columnas H (8) a BB (54): Hepatitis B Pediátrica (hasta 14 años)
+                # Columnas BC (55) a BN (66): Hepatitis B Adultos (15+ años y Población Priorizada)
                 fam = col_familias.get(c, "")
-                if 8 <= c <= 30:
+                if 8 <= c <= 54:
                     fam = "HEPATITIS B PEDIATRICA"
-                elif 31 <= c <= 66:
+                elif 55 <= c <= 66:
                     fam = "HEPATITIS B ADULTOS"
                 elif 381 <= c <= 430:
                     fam = "DENGUE"
