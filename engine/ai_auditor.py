@@ -252,7 +252,7 @@ DIRECTRICES OBLIGATORIAS PARA TU DICTAMEN INSTITUCIONAL:
         }
     }).encode("utf-8")
 
-    candidatos = _obtener_candidatos_modelos()
+    candidatos = _obtener_candidatos_modelos()[:2]
     ultimo_error = None
 
     for modelo in candidatos:
@@ -260,7 +260,7 @@ DIRECTRICES OBLIGATORIAS PARA TU DICTAMEN INSTITUCIONAL:
         url = f"https://generativelanguage.googleapis.com/v1beta/{target}:generateContent?key={api_key}"
         req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=12) as resp:
                 res_json = json.loads(resp.read().decode("utf-8"))
                 candidates = res_json.get("candidates", [])
                 if candidates:

@@ -183,7 +183,7 @@ def api_estado(mes: str, ano: str = "2026"):
     }
 
 @app.post("/api/auditar")
-async def api_auditar(
+def api_auditar(
     municipio: str = Form(...),
     mes: str = Form(...),
     ano: str = Form("2026"),
@@ -307,7 +307,7 @@ async def api_auditar(
     }
 
 @app.post("/api/radicar")
-async def api_radicar(
+def api_radicar(
     session_id: str = Form(...),
     justificacion: str = Form(None)
 ):

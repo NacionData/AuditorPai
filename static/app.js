@@ -561,19 +561,48 @@ async function ejecutarAuditoria() {
   formData.append('municipio', mun);
   formData.append('mes', mes);
   formData.append('ano', ano);
-  archivosSeleccionados.forEach(f => {
-    formData.append('archivos', f);
-  });
 
   try {
-    const res = await fetch('/api/auditar', {
-      method: 'POST',
-      body: formData
-    });
+    // Leer cada archivo en memoria (Blob) antes de enviarlo para evitar ERR_UPLOAD_FILE_CHANGED
+    // cuando Excel o OneDrive tienen el archivo abierto en Windows durante la subida.
+    for (const f of archivosSeleccionados) {
+      try {
+        const buf = await f.arrayBuffer();
+        formData.append('archivos', new Blob([buf], { type: f.type || 'application/octet-stream' }), f.name);
+      } catch (readErr) {
+        throw new Error(`No se pudo leer el archivo "${f.name}". Por favor cierra Excel si lo tienes abierto, vuelve a seleccionarlo e intenta nuevamente.`);
+      }
+    }
+
+    let res = null;
+    let lastFetchErr = null;
+    for (let intento = 1; intento <= 2; intento++) {
+      try {
+        res = await fetch('/api/auditar', {
+          method: 'POST',
+          body: formData
+        });
+        lastFetchErr = null;
+        break;
+      } catch (netErr) {
+        lastFetchErr = netErr;
+        if (intento < 2) {
+          await new Promise(r => setTimeout(r, 1500));
+        }
+      }
+    }
+
+    if (lastFetchErr || !res) {
+      throw new Error('No se pudo completar la conexión con el servidor (posible inestabilidad de red o archivo abierto en Excel). Cierra los archivos de Excel, verifica tu conexión a internet e intenta nuevamente.');
+    }
 
     if (!res.ok) {
-      const errData = await res.json();
-      throw new Error(errData.detail || 'Error durante la auditoría');
+      let detail = `Error del servidor (HTTP ${res.status})`;
+      try {
+        const errData = await res.json();
+        detail = errData.detail || detail;
+      } catch (_) {}
+      throw new Error(detail);
     }
 
     const data = await res.json();
