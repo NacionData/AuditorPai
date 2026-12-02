@@ -250,19 +250,26 @@ def validar_dosis(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
             real_sum_regimen = v_contr + v_subsid + v_pobre + v_especial
             real_sum_etnicos = v_indigena + v_rom + v_raizal + v_palenquero + v_afro + v_sin_etnia
 
-            total_dosis_acumulado += real_sum_genero
-            dosis_por_columna[col_idx] = real_sum_genero
-            fam_vacuna = col_familias.get(col_idx, "")
-            # Discriminación estricta Hepatitis B por rangos de columnas oficiales:
-            # Columnas H (8) a BB (54): Hepatitis B Pediátrica (hasta 14 años, incluye esquema regular y 1-14a Res. 0459/2012)
-            # Columnas BC (55) a BN (66): Hepatitis B Adultos (15-17 años, 18 años y más, y Población Priorizada)
-            if 8 <= col_idx <= 54:
-                fam_vacuna = "HEPATITIS B PEDIATRICA"
-            elif 55 <= col_idx <= 66:
-                fam_vacuna = "HEPATITIS B ADULTOS"
+            # Columnas de conteo de usuarios/esquemas/sueros que la fórmula oficial MinSalud (Col RF)
+            # excluye de TOTAL DOSIS: QF(448), QL(454), QO(457) = esquemas/usuarios antirrábica;
+            # QP(458), QQ(459) = personas con Ig antirrábica; QT(462), QU(463), QV(464) = personas con Ig/antitoxina.
+            # (Se siguen validando en Regla de Oro arriba/abajo, pero NO se suman como dosis de vacuna).
+            COLS_NO_DOSIS_USUARIOS = {448, 454, 457, 458, 459, 462, 463, 464}
 
-            if fam_vacuna:
-                vacunas_agrupadas[fam_vacuna] = vacunas_agrupadas.get(fam_vacuna, 0) + real_sum_genero
+            if col_idx not in COLS_NO_DOSIS_USUARIOS:
+                total_dosis_acumulado += real_sum_genero
+                dosis_por_columna[col_idx] = real_sum_genero
+                fam_vacuna = col_familias.get(col_idx, "")
+                # Discriminación estricta Hepatitis B por rangos de columnas oficiales:
+                # Columnas H (8) a BB (54): Hepatitis B Pediátrica (hasta 14 años, incluye esquema regular y 1-14a Res. 0459/2012)
+                # Columnas BC (55) a BN (66): Hepatitis B Adultos (15-17 años, 18 años y más, y Población Priorizada)
+                if 8 <= col_idx <= 54:
+                    fam_vacuna = "HEPATITIS B PEDIATRICA"
+                elif 55 <= col_idx <= 66:
+                    fam_vacuna = "HEPATITIS B ADULTOS"
+
+                if fam_vacuna:
+                    vacunas_agrupadas[fam_vacuna] = vacunas_agrupadas.get(fam_vacuna, 0) + real_sum_genero
 
             # 3. Detección de Fórmulas Adulteradas / Sobreescritas
             # Si el municipio alteró la celda de total escribiendo un número que no es la suma real:

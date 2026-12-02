@@ -160,21 +160,27 @@ def validar_extranjeros(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
                     tot_gen = real_gen
                     tot_reg = real_reg
 
-                total_dosis_ext += tot_gen
-                total_pais_mes += tot_gen
+                # Columnas de usuarios/esquemas/sueros excluidas de TOTAL DOSIS según fórmula oficial MinSalud (Col RF):
+                # QF(448), QL(454), QO(457) = esquemas/usuarios antirrábica; QP(458), QQ(459) = Ig antirrábica;
+                # QT(462), QU(463), QV(464) = personas con Ig/antitoxina. Se validan Género==Régimen pero no suman como dosis.
+                COLS_NO_DOSIS_USUARIOS = {448, 454, 457, 458, 459, 462, 463, 464}
 
-                # Agrupar por biológico con la misma discriminación oficial de columnas que Dosis Aplicadas
-                # Columnas H (8) a BB (54): Hepatitis B Pediátrica (hasta 14 años)
-                # Columnas BC (55) a BN (66): Hepatitis B Adultos (15+ años y Población Priorizada)
-                fam = col_familias.get(c, "")
-                if 8 <= c <= 54:
-                    fam = "HEPATITIS B PEDIATRICA"
-                elif 55 <= c <= 66:
-                    fam = "HEPATITIS B ADULTOS"
-                elif 381 <= c <= 430:
-                    fam = "DENGUE"
-                if fam:
-                    vacunas_agrupadas[fam] = vacunas_agrupadas.get(fam, 0) + tot_gen
+                if c not in COLS_NO_DOSIS_USUARIOS:
+                    total_dosis_ext += tot_gen
+                    total_pais_mes += tot_gen
+
+                    # Agrupar por biológico con la misma discriminación oficial de columnas que Dosis Aplicadas
+                    # Columnas H (8) a BB (54): Hepatitis B Pediátrica (hasta 14 años)
+                    # Columnas BC (55) a BN (66): Hepatitis B Adultos (15+ años y Población Priorizada)
+                    fam = col_familias.get(c, "")
+                    if 8 <= c <= 54:
+                        fam = "HEPATITIS B PEDIATRICA"
+                    elif 55 <= c <= 66:
+                        fam = "HEPATITIS B ADULTOS"
+                    elif 381 <= c <= 430:
+                        fam = "DENGUE"
+                    if fam:
+                        vacunas_agrupadas[fam] = vacunas_agrupadas.get(fam, 0) + tot_gen
 
                 if tot_gen != tot_reg:
                     col_let = openpyxl.utils.get_column_letter(c)
@@ -197,7 +203,10 @@ def validar_extranjeros(filepath, mes_evaluar="AGOSTO", municipio_nombre=None):
                     r1 = grid[m_start_r]
                     r2 = grid[m_start_r + 1]
                     sum_m = 0
+                    cols_no_dosis_idx = {447, 453, 456, 457, 458, 461, 462, 463}  # 0-based para cols 448,454,457,458,459,462,463,464
                     for c_i in range(4, min(473, len(r0))):
+                        if c_i in cols_no_dosis_idx:
+                            continue
                         sum_m += (safe_num(r0[c_i]) or 0) + (safe_num(r1[c_i]) or 0) + (safe_num(r2[c_i]) or 0)
                     desglose_mensual[m_nom] += sum_m
                     total_acumulado_ano += sum_m

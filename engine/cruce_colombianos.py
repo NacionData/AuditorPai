@@ -144,18 +144,6 @@ DEFINICIONES_BIOLOGICOS_CRUCE = [
         "matcher_mov": lambda k: "ANTIRRABICA" in k and "INMUNOGLOBULINA" not in k
     },
     {
-        "id": "INMUNOGLOBULINA_HEPB",
-        "nombre": "Inmunoglobulina Anti-Hepatitis B (IGHB)",
-        "matcher_dosis": lambda k: "INMUNOGLOBULINA" in k and ("HEPATITIS B" in k or "ANTIHEPATITIS B" in k or "IGHB" in k),
-        "matcher_mov": lambda k: "INMUNOGLOBULINA" in k and ("HEPATITIS B" in k or "ANTIHEPATITIS B" in k or "IGHB" in k)
-    },
-    {
-        "id": "INMUNOGLOBULINA_TETANICA",
-        "nombre": "Inmunoglobulina Antitetánica (IGTH)",
-        "matcher_dosis": lambda k: "INMUNOGLOBULINA" in k and ("TETANICA" in k or "ANTITETANICA" in k or "IGTH" in k),
-        "matcher_mov": lambda k: "INMUNOGLOBULINA" in k and ("TETANICA" in k or "ANTITETANICA" in k or "IGTH" in k)
-    },
-    {
         "id": "COVID19",
         "nombre": "COVID-19",
         "matcher_dosis": lambda k: "COVID" in k,
