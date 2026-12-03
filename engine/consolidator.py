@@ -139,11 +139,12 @@ def consolidar_departamento(mes="AGOSTO", ano="2026", fuentes_municipios=None):
     fuentes_municipios: dict { "NOMBRE_MUNICIPIO": { "DOSIS": path, "MOVIMIENTO": path, "EXTRANJEROS": path } }
     Retorna un diccionario con las rutas de los 3 archivos consolidados generados y metadatos.
     """
+    from engine.storage_paths import TEMPLATES_MES_DIR, CONSOLIDADOS_DIR
     mes = normalizar(mes)
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     templates_dir = os.path.join(base_dir, "templates_base")
-    custom_templates_dir = os.path.join(base_dir, "storage", "templates_mes", str(ano), mes)
-    output_dir = os.path.join(base_dir, "storage", "consolidados", str(ano), mes)
+    custom_templates_dir = os.path.join(TEMPLATES_MES_DIR, str(ano), mes)
+    output_dir = os.path.join(CONSOLIDADOS_DIR, str(ano), mes)
     os.makedirs(output_dir, exist_ok=True)
 
     archivos_generados = {

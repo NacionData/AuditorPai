@@ -297,8 +297,8 @@ def buscar_archivo_municipal_mes_anterior(municipio, mes_anterior, ano="2026"):
     if "BELEN" in mun_clean:
         mun_clean = "BELEN"
 
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    rad_mes_dir = os.path.join(base_dir, "storage", "radicados", str(ano), mes_anterior)
+    from engine.storage_paths import RADICADOS_DIR
+    rad_mes_dir = os.path.join(RADICADOS_DIR, str(ano), mes_anterior)
 
     # 1. Prioridad máxima: archivo oficial MOVIMIENTO radicado en storage/radicados/{ano}/{mes_anterior}/{municipio}
     if os.path.exists(rad_mes_dir):

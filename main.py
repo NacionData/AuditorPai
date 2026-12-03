@@ -23,6 +23,14 @@ from engine.dictamen_reglas import generar_dictamen_reglas_detallado
 from engine.auth import autenticar_usuario, verificar_token, cerrar_sesion
 from engine.drive_sync import sincronizar_radicado_drive, sincronizar_consolidados_drive, obtener_estado_drive
 from engine.timezone_co import ahora_colombia, ahora_colombia_str, mes_ha_finalizado, obtener_info_tiempo_colombia
+from engine.storage_paths import (
+    RADICADOS_DIR,
+    CONSOLIDADOS_DIR,
+    TEMPLATES_MES_DIR,
+    TEMP_DIR,
+    inicializar_almacenamiento_persistente,
+    obtener_estado_persistencia
+)
 from engine.kardex_sync import (
     obtener_config_kardex_drive,
     guardar_config_kardex_drive,
@@ -34,6 +42,7 @@ app = FastAPI(title="Sistema PAI Risaralda", description="Plataforma de Auditor√
 
 @app.on_event("startup")
 async def startup_event():
+    inicializar_almacenamiento_persistente()
     iniciar_demonio_kardex_sync()
 
 app.add_middleware(
@@ -47,11 +56,7 @@ app.add_middleware(
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 STORAGE_DIR = os.path.join(BASE_DIR, "storage")
-TEMP_DIR = os.path.join(BASE_DIR, "storage", "temp")
-RADICADOS_DIR = os.path.join(BASE_DIR, "storage", "radicados")
-CONSOLIDADOS_DIR = os.path.join(BASE_DIR, "storage", "consolidados")
 TEMPLATES_DIR = os.path.join(BASE_DIR, "templates_base")
-TEMPLATES_MES_DIR = os.path.join(BASE_DIR, "storage", "templates_mes")
 
 os.makedirs(STATIC_DIR, exist_ok=True)
 os.makedirs(TEMP_DIR, exist_ok=True)
@@ -103,7 +108,9 @@ def api_logout(token: str = Form(None)):
 
 @app.get("/api/drive/estado")
 def api_drive_estado():
-    return obtener_estado_drive()
+    est = obtener_estado_drive()
+    est["persistencia_servidor"] = obtener_estado_persistencia()
+    return est
 
 @app.post("/api/admin/sincronizar-drive/{mes}")
 def api_admin_sincronizar_drive_mes(mes: str, ano: str = "2026"):
@@ -1024,7 +1031,10 @@ def api_admin_inspeccionar(municipio: str, mes: str, ano: str = "2026"):
     # Identificar enlaces de descarga individuales de los archivos subidos por el municipio
     archivos_descargables = {}
     for clave, fpath in recibo.get("archivos", {}).items():
-        if fpath and os.path.exists(fpath):
+        if not fpath:
+            continue
+        real_p = fpath if os.path.exists(fpath) else os.path.join(target_dir, os.path.basename(fpath))
+        if os.path.exists(real_p):
             archivos_descargables[clave] = f"/api/admin/descargar-archivo/{ano}/{mes}/{municipio}/{clave}"
 
     return {
@@ -1049,6 +1059,17 @@ def api_admin_descargar_archivo(ano: str, mes: str, municipio: str, clave: str):
         recibo = json.load(f)
 
     fpath = recibo.get("archivos", {}).get(clave)
+    if fpath and not os.path.exists(fpath):
+        cand = os.path.join(target_dir, os.path.basename(fpath))
+        if os.path.exists(cand):
+            fpath = cand
+    if not fpath or not os.path.exists(fpath):
+        # Fallback por prefijo en la carpeta del municipio
+        pref = f"{clave.upper()}_"
+        for fn in os.listdir(target_dir):
+            if fn.upper().startswith(pref):
+                fpath = os.path.join(target_dir, fn)
+                break
     if not fpath or not os.path.exists(fpath):
         raise HTTPException(status_code=404, detail=f"Archivo {clave} no encontrado.")
 
