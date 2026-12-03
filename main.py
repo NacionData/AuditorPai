@@ -105,6 +105,50 @@ def api_logout(token: str = Form(None)):
 def api_drive_estado():
     return obtener_estado_drive()
 
+@app.post("/api/admin/sincronizar-drive/{mes}")
+def api_admin_sincronizar_drive_mes(mes: str, ano: str = "2026"):
+    """Fuerza la sincronización directa hacia Google Drive de todos los radicados existentes de un mes."""
+    mes = mes.upper()
+    rad_mes_dir = os.path.join(RADICADOS_DIR, ano, mes)
+    if not os.path.exists(rad_mes_dir):
+        raise HTTPException(status_code=404, detail=f"No existen radicados archivados para {mes} {ano}.")
+
+    resultados = []
+    for mun_nom in sorted(os.listdir(rad_mes_dir)):
+        m_dir = os.path.join(rad_mes_dir, mun_nom)
+        if not os.path.isdir(m_dir):
+            continue
+        rec_file = os.path.join(m_dir, "radicado.json")
+        if not os.path.exists(rec_file):
+            continue
+        with open(rec_file, "r", encoding="utf-8") as f:
+            recibo = json.load(f)
+        archivos = {}
+        for fn in os.listdir(m_dir):
+            fp = os.path.join(m_dir, fn)
+            if not os.path.isfile(fp) or fn == "radicado.json":
+                continue
+            if fn.startswith("DOSIS_"):
+                archivos["DOSIS"] = fp
+            elif fn.startswith("MOVIMIENTO_"):
+                archivos["MOVIMIENTO"] = fp
+            elif fn.startswith("EXTRANJEROS_"):
+                archivos["EXTRANJEROS"] = fp
+        info = sincronizar_radicado_drive(mun_nom, mes, ano, archivos, recibo, async_upload=False)
+        resultados.append({
+            "municipio": mun_nom,
+            "api_google": info.get("api_google")
+        })
+
+    return {
+        "success": True,
+        "mes": mes,
+        "ano": ano,
+        "municipios_procesados": len(resultados),
+        "detalle": resultados,
+        "estado_drive": obtener_estado_drive()
+    }
+
 @app.get("/api/ia/estado")
 def api_ia_estado():
     return test_gemini_connection()
